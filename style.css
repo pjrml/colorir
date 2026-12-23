@@ -208,6 +208,10 @@ svg text.titulo { font-family: var(--titulo); font-weight: 600; }
 .sheet-card h2 { margin: 0 0 6px; font-size: 32px; line-height: 1.1; }
 .sheet-card p { margin: 6px 0 18px; color: var(--muted); }
 .sheet-card .list { display: flex; flex-direction: column; gap: 8px; }
+.creditos { margin: 0; padding: 0; list-style: none; }
+.creditos li { padding: 7px 0; border-top: 1px solid rgba(0,0,0,.1); }
+.creditos small { display: block; color: var(--muted); }
+.sheet-card a { color: inherit; }
 .sheet-card .row-end { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .btn { display: inline-flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 16px; border: 1px solid #cfc5b0; background: transparent; text-decoration: none; cursor: pointer; }
 .btn.primary { background: var(--ink); color: #f6eedb; border-color: var(--ink); }
