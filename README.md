@@ -4,10 +4,14 @@ Livro de colorir para adultos (PWA), pensado para iPad com Apple Pencil.
 
 - 32 páginas ilustradas em SVG (Natal, animais, paisagens, Dia dos Mortos, jardins) em quatro níveis de dificuldade.
 - Catálogo gerado por código (mandalas, vitrais, quilts, espirógrafos, mosaicos) e importação de imagens/PDF.
-- Balde, pincel com pressão e "dentro das linhas", borracha, conta-gotas, desfazer.
+- Interface "Estojo": os livros temáticos estão na estante, o livro aberto mostra as páginas e o editor é uma mesa com lápis, régua e lupa. Adapta-se a iPad deitado, iPad ao alto e telemóvel ao alto.
+- Os lápis gastam-se com o uso em cada página e a pintura tem grão de lápis (desliga-se no menu do editor).
+- Balde, lápis com pressão e "dentro das linhas", borracha, conta-gotas, desfazer.
 - Gravação automática no dispositivo (IndexedDB), exportação PNG e cópia de segurança.
 - Acesso por chave no link: `?k=<chave>` (só o resumo SHA-256 está no código).
 
 As páginas ilustradas estão em `paginas/`. Os scripts que as desenham e o guia estão em `ferramentas/` (ver `ferramentas/GUIA.md`); a app não precisa deles.
 
-Ficheiros estáticos, sem build. `vendor/` contém pdf.js (Apache-2.0).
+Os objetos da mesa são SVG gerados em `objetos.js`; `imagens/` tem as gravações das capas e as texturas. As medidas do `style.css` são unidades de mesa: `ajustarMesa()` em `app.js` escolhe o formato e a escala.
+
+Ficheiros estáticos, sem build. `fontes/` contém Cormorant Garamond e Jost (SIL Open Font License 1.1). `vendor/` contém pdf.js (Apache-2.0).
