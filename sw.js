@@ -1,5 +1,5 @@
 // Guarda a app em cache para funcionar sem internet.
-const VERSION = 'colorir-v4';
+const VERSION = 'colorir-v5';
 const CORE = ['./', 'index.html', 'style.css', 'app.js', 'objetos.js', 'catalog.js', 'paginas/indice.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'fontes/cormorant-500.woff2', 'fontes/cormorant-600.woff2', 'fontes/jost-400.woff2', 'fontes/jost-500.woff2', 'imagens/mesa.png', 'imagens/grao.png',
   ...['natal', 'floresta', 'selva', 'oceano', 'aves', 'raposas', 'caes', 'gatos', 'animais', 'monumentos', 'paisagens', 'mortos', 'jardins', 'mandalas', 'vitrais', 'quilts', 'espirografos', 'mosaicos'].map(c => `imagens/capa-${c}.webp`)];

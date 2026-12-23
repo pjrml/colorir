@@ -1183,6 +1183,7 @@ $('#menuBtn').addEventListener('click', () => {
       <button class="btn" data-a="backup">Exportar cópia de segurança</button>
       <button class="btn" data-a="restore">Restaurar cópia de segurança</button>
       <button class="btn" data-a="help">Ajuda</button>
+      <button class="btn" data-a="creditos">Créditos das páginas</button>
       <button class="btn" data-a="close">Fechar</button>
     </div>`);
   card.addEventListener('click', (e) => {
@@ -1190,6 +1191,13 @@ $('#menuBtn').addEventListener('click', () => {
     if (a === 'close') closeSheet();
     if (a === 'backup') { closeSheet(); exportBackup(); }
     if (a === 'restore') { closeSheet(); $('#restoreInput').click(); }
+    if (a === 'creditos') {
+      openSheet(`<h2>Créditos das páginas</h2>
+        <p>Estas páginas vêm do <a href="https://www.supercoloring.com" target="_blank" rel="noopener">Supercoloring</a>. Foram recortadas e convertidas em vetor. As que têm licença <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.pt" target="_blank" rel="noopener">CC BY-SA 4.0</a> mantêm-na nesta versão.</p>
+        <ul class="creditos">${CATALOG.filter(p => p.credito).map(p => `<li><a href="${p.credito.url}" target="_blank" rel="noopener">${esc(p.name)}</a> <small>${esc(p.cat)}. ${esc(p.credito.autor)}, ${p.credito.licenca}</small></li>`).join('')}</ul>
+        <div class="row-end"><button class="btn primary" data-a="close">Fechar</button></div>`)
+        .addEventListener('click', (ev) => { if (ev.target.closest('[data-a]')) closeSheet(); });
+    }
     if (a === 'help') {
       openSheet(`<h2>Ajuda</h2>
         <p><b>Balde</b>: toque numa área para a preencher.<br>

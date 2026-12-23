@@ -3,6 +3,7 @@
 Livro de colorir para adultos (PWA), pensado para iPad com Apple Pencil.
 
 - 56 páginas ilustradas em SVG (Natal, animais, paisagens, monumentos, Dia dos Mortos, jardins) em quatro níveis de dificuldade.
+- 30 páginas do Supercoloring, com domínio público ou CC BY-SA 4.0. O autor, a licença e a origem de cada uma estão em `paginas/indice.js` e no menu da app, em "Créditos das páginas". As CC BY-SA continuam com essa licença.
 - Catálogo gerado por código (mandalas, vitrais, quilts, espirógrafos, mosaicos) e importação de imagens/PDF.
 - Interface "Estojo": os livros temáticos estão na estante, o livro aberto mostra as páginas e o editor é uma mesa com lápis, régua e lupa. Adapta-se a iPad deitado, iPad ao alto e telemóvel ao alto.
 - Os lápis gastam-se com o uso em cada página e a pintura tem grão de lápis (desliga-se no menu do editor).
