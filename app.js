@@ -1,4 +1,5 @@
 import { CATALOG, CATEGORIES, LEVELS } from './catalog.js';
+import * as O from './objetos.js';
 
 // ============================================================
 // Utilitários
@@ -27,6 +28,8 @@ function openSheet(html) {
   return $('#sheetCard');
 }
 function closeSheet() { $('#sheet').hidden = true; $('#sheetCard').innerHTML = ''; }
+// Safari antigo não conhece overflow: clip; aí a mesa volta ao sítio se o foco a fizer deslizar.
+for (const s of document.querySelectorAll('.screen')) s.addEventListener('scroll', () => { s.scrollTop = 0; s.scrollLeft = 0; });
 $('#sheet').addEventListener('pointerdown', (e) => { if (e.target.id === 'sheet') closeSheet(); });
 
 function confirmDialog(title, text, okLabel = 'Confirmar', danger = true) {
@@ -61,6 +64,19 @@ async function dataURLToBlob(u) { return (await fetch(u)).blob(); }
 function hexToRgb(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
 const rgbToHex = (r, g, b) => '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
 function mkCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+
+// ============================================================
+// Mesa: tudo se mede em unidades de desenho; 1rem = 10 unidades
+// ============================================================
+function ajustarMesa() {
+  const w = innerWidth, h = innerHeight;
+  const forma = w >= h ? 'deitado' : w >= 600 ? 'alto' : 'bolso';
+  const u = forma === 'deitado' ? Math.min(w / 1180, h / 820) : forma === 'alto' ? Math.min(w / 820, h / 1180) : w / 390;
+  document.documentElement.style.fontSize = u * 10 + 'px';
+  document.body.dataset.forma = forma;
+}
+document.body.insertAdjacentHTML('afterbegin', O.DEFS);
+ajustarMesa();
 
 // ============================================================
 // Armazenamento (IndexedDB, com recurso a memória se indisponível)
@@ -105,10 +121,20 @@ const DB = (() => {
 })();
 
 // ============================================================
-// Galeria
+// Estante e livro aberto
 // ============================================================
-const G = { chip: LS.get('chip', 'Tudo'), works: new Map(), imports: [], urls: [] };
+// Pano da capa e gravação de cada livro. A ordem é a do catálogo.
+const LIVROS = {
+  'Natal': ['#5c2b33', 'natal'], 'Floresta': ['#34463a', 'floresta'], 'Selva e savana': ['#5f4d2c', 'selva'], 'Oceano': ['#26394c', 'oceano'],
+  'Aves e insetos': ['#4f3a4d', 'aves'], 'Paisagens': ['#5a4032', 'paisagens'], 'Dia dos Mortos': ['#2b2a2e', 'mortos'], 'Jardins e fantasia': ['#70484f', 'jardins'],
+  'Mandalas': ['#2c4a4d', 'mandalas'], 'Vitrais': ['#473f58', 'vitrais'], 'Quilts': ['#6a5638', 'quilts'], 'Espirógrafos': ['#33373f', 'espirografos'], 'Mosaicos': ['#46574c', 'mosaicos'],
+  'Raposas': ['#6b3f2a', 'raposas'], 'Cães': ['#3b4a55', 'caes'], 'Gatos': ['#54303f', 'gatos'], 'Outros animais': ['#4b5136', 'animais'], 'Monumentos': ['#6a5c46', 'monumentos'],
+  'Importadas': ['#57534c', null],
+};
+const FITAS = ['#8d7440', '#7d5540', '#6e3540', '#372f45'];
+const G = { livro: LS.get('livro', null), nivel: 0, pos: 0, indice: false, works: new Map(), imports: [], urls: new Map() };
 const svgURL = (svg) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 function allPages() {
   const imps = G.imports.map(i => ({ id: i.id, name: i.name, cat: 'Importadas', kind: 'import' }));
@@ -118,79 +144,155 @@ function findPage(id) { return allPages().find(p => p.id === id); }
 
 async function refreshData() {
   const [works, imports] = await Promise.all([DB.all('works'), DB.all('imports')]);
+  G.urls.forEach(u => URL.revokeObjectURL(u)); G.urls.clear();
   G.works = new Map(works.map(w => [w.id, w]));
   G.imports = imports.sort((a, b) => (b.created || 0) - (a.created || 0));
 }
 
-function renderChips() {
-  const chips = ['Em curso', 'Tudo', ...CATEGORIES, 'Importadas'];
-  if (!chips.includes(G.chip)) G.chip = 'Tudo';
-  $('#chips').innerHTML = chips.map(c => `<button class="chip ${c === G.chip ? 'on' : ''}" data-chip="${c}">${c}${c === 'Em curso' && G.works.size ? ` · ${G.works.size}` : ''}</button>`).join('');
+const emCurso = (p) => { const w = G.works.get(p.id); return !!w && !w.done; };
+// Páginas de um livro: primeiro as pinturas em curso (a mais recente à frente), depois as outras pela ordem do livro.
+function paginasDe(cat, nivel = 0) {
+  const ps = allPages().filter(p => p.cat === cat && (!nivel || p.level === nivel));
+  const quando = (p) => (emCurso(p) ? G.works.get(p.id).updated : 0);
+  return ps.map((p, i) => [p, i]).sort((a, b) => quando(b[0]) - quando(a[0]) || a[1] - b[1]).map(x => x[0]);
+}
+const livros = () => [...CATEGORIES, ...(G.imports.length ? ['Importadas'] : [])];
+
+function imagemDe(p) {
+  if (G.urls.has(p.id)) return G.urls.get(p.id);
+  const t = G.works.get(p.id)?.thumb || (p.kind === 'import' && G.imports.find(i => i.id === p.id)?.thumb);
+  if (!t) return p.file || svgURL(p.svg());
+  const u = URL.createObjectURL(fromStored(t));
+  G.urls.set(p.id, u);
+  return u;
+}
+function haQuanto(t) {
+  const dia = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const n = Math.round((dia(new Date()) - dia(new Date(t))) / 864e5);
+  if (n <= 0) return 'hoje';
+  if (n === 1) return 'ontem';
+  if (n < 7) return `há ${n} dias`;
+  return 'a ' + new Date(t).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long' });
+}
+function legenda(p) {
+  const w = G.works.get(p.id), partes = [];
+  if (p.level) partes.push(LEVELS[p.level - 1]);
+  if (w?.done) partes.push('terminada ' + haQuanto(w.done)); else if (w) partes.push('pintada ' + haQuanto(w.updated));
+  const t = partes.join(', ');
+  return t ? t[0].toUpperCase() + t.slice(1) : 'Página importada';
 }
 
-function renderGrid() {
-  G.urls.forEach(u => URL.revokeObjectURL(u)); G.urls = [];
-  let pages = allPages();
-  if (G.chip === 'Em curso') pages = pages.filter(p => G.works.has(p.id)).sort((a, b) => G.works.get(b.id).updated - G.works.get(a.id).updated);
-  else if (G.chip !== 'Tudo') pages = pages.filter(p => p.cat === G.chip);
-  const grid = $('#grid');
-  grid.innerHTML = '';
-  const empty = $('#emptyMsg');
-  empty.hidden = pages.length > 0;
-  if (!pages.length) {
-    empty.textContent = G.chip === 'Em curso' ? 'Ainda não começou nenhuma página. Escolha uma no catálogo.'
-      : 'Sem páginas importadas. Use “Importar” para trazer imagens ou PDFs de páginas para colorir que tenha descarregado.';
-  }
-  const frag = document.createDocumentFragment();
-  for (const p of pages) {
-    const w = G.works.get(p.id);
-    const card = document.createElement('div');
-    card.className = 'card'; card.dataset.id = p.id;
-    let src;
-    if (w?.thumb) { src = URL.createObjectURL(fromStored(w.thumb)); G.urls.push(src); }
-    else if (p.kind === 'catalog') src = p.file || svgURL(p.svg());
-    else { const imp = G.imports.find(i => i.id === p.id); if (imp?.thumb) { src = URL.createObjectURL(fromStored(imp.thumb)); G.urls.push(src); } }
-    const canDelete = G.chip === 'Em curso' || p.kind === 'import';
-    card.innerHTML = `<img class="thumb" loading="lazy" alt="" src="${src || ''}">
-      ${w && G.chip !== 'Em curso' ? '<span class="badge">Em curso</span>' : ''}
-      ${canDelete ? `<button class="del" data-del="${p.id}" aria-label="Apagar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` : ''}
-      <div class="meta"><span class="name">${p.name}</span>${G.chip === 'Em curso' ? `<small>${p.cat}</small>` : p.level ? `<small>${LEVELS[p.level - 1]}</small>` : ''}</div>`;
-    frag.appendChild(card);
-  }
-  grid.appendChild(frag);
+function escolherLivroInicial() {
+  if (livros().includes(G.livro)) return;
+  const ult = [...G.works.values()].filter(w => !w.done).sort((a, b) => b.updated - a.updated)[0];
+  G.livro = (ult && findPage(ult.id)?.cat) || CATEGORIES[0];
 }
 
+function renderEstante() {
+  const el = $('#estante'), x = el.scrollLeft;
+  el.style.setProperty('--n', livros().length);
+  el.innerHTML = livros().map(c => {
+    const [pano, capa] = LIVROS[c] || ['#4a4640', null];
+    const ps = allPages().filter(p => p.cat === c), curso = ps.some(emCurso);
+    const fora = G.nivel && !ps.some(p => p.level === G.nivel);
+    return `<button class="livro ${c === G.livro ? 'aberto' : ''} ${fora ? 'fora' : ''}" data-livro="${c}" style="--pano:${pano}" aria-pressed="${c === G.livro}" aria-label="${c}${curso ? ', com pintura em curso' : ''}">
+      ${capa ? `<img class="capa" src="imagens/capa-${capa}.webp" alt="">` : ''}<span class="lombada">${c}</span>${curso ? '<i class="marca"></i>' : ''}</button>`;
+  }).join('');
+  el.scrollLeft = x;
+  // No telemóvel a estante desliza: o livro aberto fica sempre à vista.
+  const a = el.querySelector('.aberto');
+  if (a && (a.offsetLeft < el.scrollLeft || a.offsetLeft + a.offsetWidth / 2 > el.scrollLeft + el.clientWidth)) el.scrollLeft = a.offsetLeft - el.clientWidth / 3;
+}
+function renderNiveis() {
+  $('#niveis').innerHTML = LEVELS.map((n, i) => `<button class="fitan" data-nivel="${i + 1}" style="--f:${FITAS[i]}" aria-pressed="${G.nivel === i + 1}">${n}</button>`).join('')
+    + '<button class="fitan idx" id="indiceBtn">Ver todas</button>';
+}
+const ICONE_APAGAR = '<svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.500h4V7M7 7l1 13h8l1-13"/></svg>';
+function htmlPagina(p, lado) {
+  if (!p) return `<article class="pag ${lado}">${lado === 'esq' ? '<p class="vazia">Este livro ainda não tem páginas.</p>' : ''}</article>`;
+  const w = G.works.get(p.id), curso = emCurso(p);
+  const cor = w?.usos ? Object.keys(w.usos).sort((a, b) => w.usos[b] - w.usos[a])[0] : null;
+  return `<article class="pag ${lado}">
+    <button class="obra" data-abrir="${esc(p.id)}" aria-label="Abrir ${esc(p.name)}"><img src="${imagemDe(p)}" alt=""></button>
+    <h2>${esc(p.name)}</h2><p>${legenda(p)}</p>
+    ${w || p.kind === 'import' ? `<button class="apagar" data-del="${esc(p.id)}" aria-label="Apagar ${esc(p.name)}">${ICONE_APAGAR}</button>` : ''}
+    ${curso ? `<button class="cta lp" data-abrir="${esc(p.id)}" aria-label="Continuar a pintar ${esc(p.name)}">${O.svgLapisDeitado(cor && O.luminancia(cor) < 0.5 ? cor : '#6e3540', 300, 'd', 'Continuar a pintar', 44)}</button>`
+      : `<button class="cta txt" data-abrir="${esc(p.id)}">${w ? 'Ver ou retocar' : 'Começar esta página'}</button>`}
+  </article>`;
+}
+const CANTO = '<svg viewBox="0 0 76 76" aria-hidden="true"><path d="M72 6V72H6Z" fill="#3b2a0c" fill-opacity=".13"/><path d="M72 6Q28 6 13 13Q6 28 6 72Q24 40 72 6Z" fill="#efe8d8"/><path d="M72 6Q28 6 13 13Q6 28 6 72Q14 30 72 6Z" fill="#fffefb"/><path class="linha" d="M46 55H61M55 49l6 6-6 6"/></svg>';
+const passo = () => (document.body.dataset.forma === 'bolso' ? 1 : 2);
+function renderLivro() {
+  let ps = paginasDe(G.livro, G.nivel);
+  if (G.pos >= ps.length) G.pos = 0;
+  G.pos -= G.pos % passo();
+  const el = $('#livro');
+  el.style.setProperty('--pano', (LIVROS[G.livro] || ['#4a4640'])[0]);
+  el.setAttribute('aria-label', 'Livro ' + G.livro);
+  const mais = G.pos + passo() < ps.length;
+  el.innerHTML = htmlPagina(ps[G.pos], 'esq') + htmlPagina(ps[G.pos + 1], 'dir')
+    + (ps.length > passo() ? `<span class="folio">${Math.floor(G.pos / passo()) + 1} de ${Math.ceil(ps.length / passo())}</span>` : '')
+    + (G.pos > 0 ? `<button class="virar ant" data-virar="-1" aria-label="Página anterior">${CANTO}</button>` : '')
+    + (ps.length > passo() ? `<button class="virar seg" data-virar="1" aria-label="${mais ? 'Virar a página' : 'Voltar ao início do livro'}">${CANTO}</button>` : '');
+  renderIndice(ps);
+}
+function renderIndice(ps) {
+  $('#indice').classList.toggle('on', G.indice);
+  if (!G.indice && document.body.dataset.forma === 'deitado') { $('#indice').innerHTML = ''; return; }
+  $('#indice').innerHTML = `<header><h2>${G.livro}${G.nivel ? `, ${LEVELS[G.nivel - 1].toLowerCase()}` : ''}</h2><button data-fechar>Fechar</button></header>
+    <div class="folhas">${ps.map(p => `<button class="solta" data-abrir="${esc(p.id)}"><img loading="lazy" alt="" src="${imagemDe(p)}">${emCurso(p) ? '<i class="marca"></i>' : ''}<b>${esc(p.name)}</b><small>${legenda(p)}</small></button>`).join('')}</div>`;
+}
+function renderGaleria() { escolherLivroInicial(); renderEstante(); renderNiveis(); renderLivro(); }
+
+function mostrar(id) {
+  for (const s of document.querySelectorAll('.screen')) s.classList.toggle('active', s.id === id);
+}
 async function showGallery() {
   await refreshData();
-  renderChips(); renderGrid();
-  $('#editor').classList.remove('active');
-  $('#gallery').classList.add('active');
+  G.pos = 0; G.indice = false;
+  renderGaleria();
+  mostrar('gallery');
+}
+function abrirLivro(c) {
+  G.livro = c; G.pos = 0; LS.set('livro', c);
+  if (G.nivel && !paginasDe(c, G.nivel).length) G.nivel = 0;
+  renderGaleria();
 }
 
-$('#chips').addEventListener('click', (e) => {
-  const c = e.target.closest('[data-chip]')?.dataset.chip;
-  if (!c) return;
-  G.chip = c; LS.set('chip', c); renderChips(); renderGrid();
-  $('#grid').scrollTop = 0;
+$('#estante').addEventListener('click', (e) => { const c = e.target.closest('[data-livro]')?.dataset.livro; if (c) abrirLivro(c); });
+$('#niveis').addEventListener('click', (e) => {
+  if (e.target.closest('#indiceBtn')) { G.indice = true; renderLivro(); return; }
+  const n = +(e.target.closest('[data-nivel]')?.dataset.nivel || 0);
+  if (!n) return;
+  G.nivel = G.nivel === n ? 0 : n; G.pos = 0;
+  // Se o livro aberto não tem este nível, abre o primeiro que tenha.
+  if (G.nivel && !paginasDe(G.livro, G.nivel).length) { G.livro = livros().find(c => paginasDe(c, G.nivel).length) || G.livro; LS.set('livro', G.livro); }
+  renderGaleria();
 });
-$('#grid').addEventListener('click', async (e) => {
-  const del = e.target.closest('[data-del]');
-  if (del) {
-    e.stopPropagation();
-    const id = del.dataset.del;
-    const page = findPage(id);
-    if (page.kind === 'import' && G.chip !== 'Em curso') {
-      if (!await confirmDialog('Apagar página importada?', `“${page.name}” e a pintura feita nela serão apagadas.`, 'Apagar')) return;
-      await DB.del('imports', id); await DB.del('works', id);
-    } else {
-      if (!await confirmDialog('Apagar pintura?', `A pintura de “${page.name}” será apagada. A página continua no catálogo.`, 'Apagar')) return;
-      await DB.del('works', id);
-    }
-    await refreshData(); renderChips(); renderGrid();
-    return;
+async function apagar(id) {
+  const page = findPage(id), temPintura = G.works.has(id);
+  if (page.kind === 'import') {
+    if (!await confirmDialog('Apagar página importada?', `“${esc(page.name)}” ${temPintura ? 'e a pintura feita nela serão apagadas' : 'será apagada'}.`, 'Apagar')) return;
+    await DB.del('imports', id); await DB.del('works', id);
+  } else {
+    if (!await confirmDialog('Apagar pintura?', `A pintura de “${esc(page.name)}” será apagada. A página continua no livro.`, 'Apagar')) return;
+    await DB.del('works', id);
   }
-  const card = e.target.closest('.card');
-  if (card) openPage(findPage(card.dataset.id));
+  await refreshData(); renderGaleria();
+}
+$('#gallery').addEventListener('click', (e) => {
+  const d = (k) => e.target.closest(`[data-${k}]`)?.dataset[k];
+  if (d('del')) return apagar(d('del'));
+  if (d('abrir')) return openPage(findPage(d('abrir')));
+  if (d('fechar') != null) { G.indice = false; renderLivro(); return; }
+  if (d('virar')) {
+    const v = +d('virar'), n = paginasDe(G.livro, G.nivel).length;
+    G.pos += v * passo(); if (G.pos >= n) G.pos = 0;
+    renderLivro();
+    const f = document.createElement('i'); f.className = 'vira' + (v < 0 ? ' ant' : '');
+    f.addEventListener('animationend', () => f.remove());
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) $('#livro').append(f);
+  }
 });
 
 // ============================================================
@@ -229,14 +331,23 @@ async function catalogLineCanvas(page) {
   return c;
 }
 
-function thumbFrom(line, color, size = 360) {
+// Grão do lápis: só se vê por cima da cor, porque é branco sobre papel branco. Não altera a pintura guardada.
+const GRAO = new Image(); GRAO.src = 'imagens/grao.png';
+function pintarGrao(ctx, w, h, escala) {
+  if (!E.grao || !GRAO.complete || !GRAO.naturalWidth) return;
+  const p = ctx.createPattern(GRAO, 'repeat');
+  p.setTransform(new DOMMatrix().scale(1024 / GRAO.naturalWidth * escala));
+  ctx.fillStyle = p; ctx.fillRect(0, 0, w, h);
+}
+
+function thumbFrom(line, color, size = 800) {
   const s = size / Math.max(line.width, line.height);
   const w = Math.round(line.width * s), h = Math.round(line.height * s);
   const c = mkCanvas(size, size), ctx = c.getContext('2d');
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, size, size);
   ctx.imageSmoothingQuality = 'high';
   const x = (size - w) / 2, y = (size - h) / 2;
-  if (color) ctx.drawImage(color, x, y, w, h);
+  if (color) { ctx.drawImage(color, x, y, w, h); pintarGrao(ctx, size, size, s); }
   ctx.drawImage(line, x, y, w, h);
   return c;
 }
@@ -312,8 +423,8 @@ $('#importInput').addEventListener('change', async (e) => {
   }
   hideToast();
   toast(failed ? `${count} importada(s), ${failed} falharam` : `${count} página(s) importada(s)`);
-  G.chip = 'Importadas'; LS.set('chip', G.chip);
-  await refreshData(); renderChips(); renderGrid();
+  await refreshData();
+  if (count) { G.nivel = 0; abrirLivro('Importadas'); } else renderGaleria();
 });
 
 // ============================================================
@@ -334,6 +445,20 @@ const PALETTES = {
   'Pastel': ['#FFD1DC', '#FFE5B4', '#FFFACD', '#D4F0C4', '#C1E7E3', '#C6DEF1', '#DBCDF0', '#F2C6DE', '#F9E2AE', '#E2CFC4', '#D0E6A5', '#FFFFFF'],
   'Neutros': ['#000000', '#2B2B2B', '#4D4D4D', '#737373', '#999999', '#BFBFBF', '#E0E0E0', '#FFFFFF', '#5C4033', '#8B6F47', '#C2B280', '#F5F0E6'],
 };
+// Nome gravado em cada lápis, pela ordem da paleta, e pano do estojo.
+const NOMES = {
+  'Primavera': ['Pétala', 'Flamingo', 'Peónia', 'Prímula', 'Alperce', 'Rebento', 'Hortelã', 'Céu', 'Miosótis', 'Lilás', 'Violeta', 'Nata'],
+  'Outono': ['Castanha', 'Ferrugem', 'Abóbora', 'Ocre', 'Palha', 'Azeitona', 'Musgo', 'Pinhal', 'Canela', 'Tronco', 'Avelã', 'Aveia'],
+  'Oceano': ['Abissal', 'Fundão', 'Atlântico', 'Maré', 'Lagoa', 'Turquesa', 'Espuma', 'Neblina', 'Alga', 'Sargaço', 'Limo', 'Areal'],
+  'Vibrante': ['Papoila', 'Tangerina', 'Girassol', 'Limão', 'Relva', 'Menta', 'Petróleo', 'Anil', 'Ametista', 'Fúcsia', 'Lava', 'Carvão'],
+  'Pastel': ['Algodão', 'Pêssego', 'Baunilha', 'Pistácio', 'Água', 'Nuvem', 'Glicínia', 'Rosa-chá', 'Creme', 'Linho', 'Pera', 'Branco'],
+  'Neutros': ['Negro', 'Grafite', 'Ardósia', 'Chumbo', 'Cinza', 'Prata', 'Névoa', 'Branco', 'Cacau', 'Camelo', 'Junco', 'Marfim'],
+};
+const PANOS = { 'Primavera': '#7d5560', 'Outono': '#6b4a3a', 'Oceano': '#3a4c5e', 'Vibrante': '#35332f', 'Pastel': '#6d627a', 'Neutros': '#5d564c' };
+function nomeCor(hex) {
+  for (const p of [E.palette, ...Object.keys(PALETTES)]) { const i = PALETTES[p].findIndex(c => c.toUpperCase() === hex); if (i >= 0) return NOMES[p][i]; }
+  return 'Livre';
+}
 
 const E = {
   page: null, W: 0, H: 0, barrier: null, visited: null,
@@ -342,6 +467,7 @@ const E = {
   color: LS.get('color', '#E8668A'), size: LS.get('size', 24), opacity: LS.get('opacity', 100), clip: LS.get('clip', true),
   palette: LS.get('palette', 'Primavera'), recent: LS.get('recent', []),
   undo: [], redo: [], undoBytes: 0,
+  usos: {}, done: null, grao: LS.get('grao', true),   // usos: quantas vezes cada cor foi aplicada nesta página
   dirty: false, saveTimer: null, saving: null, penSeen: false,
 };
 
@@ -349,13 +475,19 @@ const E = {
 function applyView() {
   const { s, tx, ty } = E.view;
   stage.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+  $('#fitBtn').setAttribute('aria-pressed', String(s > E.view.fit * 1.05));
+  renderAmostra();
 }
 function fitView() {
-  const r = vp.getBoundingClientRect();
-  const pad = Math.min(24, r.width * 0.04);
-  const s = Math.min((r.width - pad * 2) / E.W, (r.height - pad * 2) / E.H);
-  E.view = { s, fit: s, tx: (r.width - E.W * s) / 2, ty: (r.height - E.H * s) / 2 };
+  const r = $('#area').getBoundingClientRect();   // zona livre entre os objetos da mesa
+  const s = Math.min(r.width / E.W, r.height / E.H);
+  E.view = { s, fit: s, tx: r.left + (r.width - E.W * s) / 2, ty: r.top + (r.height - E.H * s) / 2 };
   applyView();
+}
+function alternarZoom() {
+  if (E.view.s > E.view.fit * 1.05) return fitView();
+  const r = $('#area').getBoundingClientRect();
+  zoomAt(r.left + r.width / 2, r.top + r.height / 2, E.view.fit * 2.2);
 }
 function zoomAt(px, py, newS) {
   const v = E.view;
@@ -371,8 +503,7 @@ const toWorld = (p) => ({ x: (p.x - E.view.tx) / E.view.s, y: (p.y - E.view.ty) 
 // ---------- Abrir página ----------
 async function openPage(page) {
   if (!page) return;
-  $('#gallery').classList.remove('active');
-  $('#editor').classList.add('active');
+  mostrar('editor');
   $('#eTitle').textContent = page.name;
   $('#busy').hidden = false;
   stage.style.visibility = 'hidden';
@@ -400,6 +531,10 @@ async function openPage(page) {
     const work = await DB.get('works', page.id);
     if (work?.color) colorCtx.drawImage(await blobToImage(fromStored(work.color)), 0, 0);
     E.undo = []; E.redo = []; E.undoBytes = 0; E.dirty = false;
+    E.done = work?.done || null;
+    E.usos = work?.usos ? { ...work.usos } : work?.color ? estimarUsos() : {};
+    renderSwatches();
+    for (const k of Object.keys(REG)) renderRegua(k);
     updateUndoButtons();
     fitView();
   } catch (err) {
@@ -412,10 +547,26 @@ async function openPage(page) {
   }
 }
 
+// Pinturas guardadas antes de se contarem os usos: estima-os pela área de cada cor.
+function estimarUsos() {
+  const c = mkCanvas(96, 96), ctx = c.getContext('2d'); ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(colorCanvas, 0, 0, 96, 96);
+  const d = ctx.getImageData(0, 0, 96, 96).data, n = {};
+  for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 250) { const h = rgbToHex(d[i], d[i + 1], d[i + 2]).toUpperCase(); n[h] = (n[h] || 0) + 1; }
+  return Object.fromEntries(Object.entries(n).filter(([, v]) => v > 40).map(([h, v]) => [h, Math.ceil(v / 200)]));
+}
+function contarUso(cor, n) {
+  if (!cor) return;
+  E.usos[cor] = Math.max(0, (E.usos[cor] || 0) + n);
+  if (!E.usos[cor]) delete E.usos[cor];
+  gastarLapis();
+}
+
 // ---------- Desfazer ----------
 const UNDO_BUDGET = 220 * 1024 * 1024;
-function pushUndo(x, y, before, after) {
-  E.undo.push({ x, y, before, after });
+function pushUndo(x, y, before, after, cor = null) {
+  E.undo.push({ x, y, before, after, cor });
+  contarUso(cor, 1);
   E.undoBytes += before.data.length * 2;
   for (const r of E.redo) E.undoBytes -= r.before.data.length * 2;
   E.redo = [];
@@ -424,11 +575,11 @@ function pushUndo(x, y, before, after) {
 }
 function undo() {
   const u = E.undo.pop(); if (!u) return;
-  colorCtx.putImageData(u.before, u.x, u.y); E.redo.push(u); markDirty(); updateUndoButtons();
+  colorCtx.putImageData(u.before, u.x, u.y); E.redo.push(u); contarUso(u.cor, -1); markDirty(); updateUndoButtons();
 }
 function redo() {
   const u = E.redo.pop(); if (!u) return;
-  colorCtx.putImageData(u.after, u.x, u.y); E.undo.push(u); markDirty(); updateUndoButtons();
+  colorCtx.putImageData(u.after, u.x, u.y); E.undo.push(u); contarUso(u.cor, 1); markDirty(); updateUndoButtons();
 }
 function updateUndoButtons() { $('#undoBtn').disabled = !E.undo.length; $('#redoBtn').disabled = !E.redo.length; }
 
@@ -510,7 +661,7 @@ function doFill(p) {
     d[j + 3] = oa * 255;
   }
   colorCtx.putImageData(img, x0, y0);
-  pushUndo(x0, y0, before, img);
+  pushUndo(x0, y0, before, img, E.color);
   rememberColor(E.color);
   markDirty();
 }
@@ -606,7 +757,7 @@ function strokeEnd(commit = true) {
     colorCtx.drawImage(strokeCanvas, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h);
     colorCtx.restore();
     const after = colorCtx.getImageData(r.x, r.y, r.w, r.h);
-    pushUndo(r.x, r.y, before, after);
+    pushUndo(r.x, r.y, before, after, E.tool === 'eraser' ? null : E.color);
     if (E.tool !== 'eraser') rememberColor(E.color);
     markDirty();
   }
@@ -748,7 +899,7 @@ function hideCursor() { cursorEl.style.display = 'none'; }
 
 // ---------- Gravação automática ----------
 function markDirty() {
-  E.dirty = true;
+  E.dirty = true; E.done = null;
   clearTimeout(E.saveTimer);
   E.saveTimer = setTimeout(save, 1200);
 }
@@ -762,7 +913,7 @@ async function save() {
     try {
       const color = await canvasToBlob(colorCanvas, 'image/png');
       const thumb = await canvasToBlob(thumbFrom(lineCanvas, colorCanvas), 'image/jpeg', 0.85);
-      await DB.put('works', { id: page.id, updated: Date.now(), color: await toStored(color), thumb: await toStored(thumb) });
+      await DB.put('works', { id: page.id, updated: Date.now(), usos: { ...E.usos }, done: E.done, color: await toStored(color), thumb: await toStored(thumb) });
     } catch (err) {
       console.error(err); E.dirty = true;
       toast('Não foi possível guardar');
@@ -778,6 +929,7 @@ function composite() {
   const c = mkCanvas(E.W, E.H), ctx = c.getContext('2d');
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, E.W, E.H);
   ctx.drawImage(colorCanvas, 0, 0);
+  pintarGrao(ctx, E.W, E.H, 1);
   ctx.drawImage(lineCanvas, 0, 0);
   return c;
 }
@@ -800,33 +952,72 @@ function offerFile(file, title, text, isImage) {
     }
   });
 }
-$('#exportBtn').addEventListener('click', async () => {
+// ---------- Terminar ----------
+const F = { file: null, url: null, prox: null };
+const nomeFicheiro = (t) => t.replace(/[\\/:*?"<>|]+/g, '-');
+const ICONE_GUARDAR = '<svg viewBox="0 0 24 24"><path d="M12 3v12M7 10.500l5 5 5-5M4 20h16"/></svg>';
+const ICONE_PARTILHAR = '<svg viewBox="0 0 24 24"><path d="M12 15V3M7 7.500L12 3l5 4.500M5 12v8h14v-8"/></svg>';
+async function terminar() {
   if (!E.page) return;
   $('#busy').hidden = false;
   try {
+    await save();
+    // A data fica a do dia em que foi dada por terminada; só muda se voltar a ser pintada.
+    if (!E.done) { E.done = Date.now(); E.dirty = true; const d = E.done; await save(); E.done = d; }
     const blob = await canvasToBlob(composite(), 'image/png');
-    const name = E.page.name.replace(/[\\/:*?"<>|]+/g, '-');
-    offerFile(new File([blob], `${name}.png`, { type: 'image/png' }), 'Imagem pronta',
-      'Use “Partilhar / Guardar” e escolha “Guardar imagem” para a pôr nas Fotos. Também pode tocar longamente na imagem.', true);
-  } finally { $('#busy').hidden = true; }
+    if (F.url) URL.revokeObjectURL(F.url);
+    F.file = new File([blob], `${nomeFicheiro(E.page.name)}.png`, { type: 'image/png' });
+    F.url = URL.createObjectURL(blob);
+    await refreshData();
+    renderFinal();
+    mostrar('final');
+    const s = $('#final'); s.classList.remove('anima'); void s.offsetWidth; s.classList.add('anima');
+  } catch (err) { console.error(err); toast('Não foi possível preparar a imagem'); }
+  finally { $('#busy').hidden = true; }
+}
+function renderFinal() {
+  const p = E.page, d = new Date(E.done);
+  $('#fImg').src = F.url; $('#fImg').alt = `${p.name}, terminada`;
+  $('#fNome').textContent = p.name;
+  const mes = d.toLocaleDateString('pt-PT', { month: 'short' }).replace('.', '');
+  $('#fCarimbo').innerHTML = O.carimbo('Terminada em', `${d.getDate()} ${mes}`, d.getFullYear());
+  $('#fCarimbo').setAttribute('aria-label', 'Terminada em ' + d.toLocaleDateString('pt-PT', { dateStyle: 'long' }));
+  const cores = Object.keys(E.usos).sort((a, b) => E.usos[b] - E.usos[a]).slice(0, 7);
+  $('#fLapis').innerHTML = cores.map((c, i) => `<div style="translate:${[0, 2.2, -.8, 3, 1, 2.6, .2][i]}rem 0;rotate:${[-2, 1.5, -1, 2, -2.5, 1, -1.5][i]}deg">${O.svgLapisDeitado(c, 300, 'e', nomeCor(c), 78)}</div>`).join('');
+  const partilha = !!(navigator.canShare && navigator.canShare({ files: [F.file] }));
+  $('#fShare').hidden = !partilha;
+  $('#fShare').innerHTML = ICONE_PARTILHAR + 'Guardar ou partilhar';
+  $('#fDown').innerHTML = ICONE_GUARDAR + (partilha ? 'Descarregar' : 'Guardar imagem');
+  $('#fDown').classList.toggle('sec', partilha);
+  $('#fDown').href = F.url; $('#fDown').download = F.file.name;
+  F.prox = paginasDe(p.cat).find(q => q.id !== p.id && !G.works.get(q.id)?.done) || null;
+  $('#fNext').style.setProperty('--pano', (LIVROS[p.cat] || ['#4a4640'])[0]);
+  $('#fNext').innerHTML = F.prox ? `<button aria-label="Próxima página: ${esc(F.prox.name)}"><img src="${imagemDe(F.prox)}" alt=""><small>Próxima página</small><b>${esc(F.prox.name)}</b><span>Abrir <svg viewBox="0 0 24 24"><path d="M4 12h15M13 5l7 7-7 7"/></svg></span></button>` : '';
+}
+$('#doneBtn').addEventListener('click', terminar);
+$('#fBack').addEventListener('click', () => { mostrar('editor'); fitView(); });
+$('#fShelf').addEventListener('click', async () => { E.page = null; await showGallery(); });
+$('#fNext').addEventListener('click', (e) => { if (e.target.closest('button') && F.prox) { E.page = null; openPage(F.prox); } });
+$('#fShare').addEventListener('click', async () => {
+  try { await navigator.share({ files: [F.file], title: E.page.name }); }
+  catch (err) { if (err.name !== 'AbortError') toast('Partilha indisponível aqui: use “Descarregar” ou o toque longo na imagem'); }
 });
 
 // ---------- Controlos ----------
+const REG = { size: { min: 2, max: 160, txt: (v) => v }, opacity: { min: 5, max: 100, txt: (v) => v + '%' } };
 function setTool(t) {
   if (t !== E.tool) E.prevTool = E.tool;
   E.tool = t; LS.set('tool', t);
-  document.querySelectorAll('.tool').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
-  const stroke = t === 'brush' || t === 'eraser';
-  $('#sizeWrap').classList.toggle('disabled', !stroke);
-  $('#size').disabled = !stroke;
-  $('#clipToggle').classList.toggle('disabled', !stroke);
-  if (!stroke) hideCursor();
+  document.querySelectorAll('.tool').forEach(b => { b.classList.toggle('on', b.dataset.tool === t); b.setAttribute('aria-pressed', String(b.dataset.tool === t)); });
+  if (t !== 'brush' && t !== 'eraser') hideCursor();
 }
 function setColor(c) {
   E.color = c.toUpperCase(); LS.set('color', E.color);
-  $('#currentSwatch').style.background = E.color;
+  document.body.style.setProperty('--cor', E.color);
   $('#colorInput').value = E.color.toLowerCase();
-  document.querySelectorAll('#swatches .swatch, #recent .swatch').forEach(s => s.classList.toggle('on', s.dataset.c === E.color));
+  $('.tool[data-tool="brush"]').innerHTML = O.svgLapisFerramenta(E.color);
+  document.querySelectorAll('#swatches .lap').forEach(s => { const on = s.dataset.c === E.color; s.classList.toggle('on', on); s.setAttribute('aria-pressed', String(on)); });
+  $('#livre').classList.toggle('on', !PALETTES[E.palette].some(x => x.toUpperCase() === E.color));
   if (E.tool === 'eraser' || E.tool === 'picker') setTool(E.prevTool === 'eraser' || E.prevTool === 'picker' ? 'fill' : E.prevTool);
 }
 function rememberColor(c) {
@@ -834,57 +1025,123 @@ function rememberColor(c) {
   LS.set('recent', E.recent);
   renderRecent();
 }
-function renderSwatches() {
-  $('#swatches').innerHTML = PALETTES[E.palette].map(c => `<button class="swatch ${c === E.color ? 'on' : ''}" data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join('');
+// Quanto mais a cor foi usada nesta página, mais curto e rombo está o lápis.
+const gasto = (c) => Math.min(2.6, (E.usos[c.toUpperCase()] || 0) * 0.2);
+function gastarLapis() {
+  document.querySelectorAll('#swatches .lap').forEach(b => {
+    const g = gasto(b.dataset.c), romba = g > 1;
+    b.style.top = g + 'rem';
+    if (b.dataset.romba !== String(romba)) { b.dataset.romba = romba; b.innerHTML = O.svgLapis(b.dataset.c, 240, { nome: b.getAttribute('aria-label'), romba }); }
+  });
 }
+function renderSwatches(entra = false) {
+  $('#swatches').innerHTML = PALETTES[E.palette].map((c, i) => `<button class="lap" data-c="${c.toUpperCase()}" aria-label="${NOMES[E.palette][i]}"></button>`).join('');
+  $('#paletteName').textContent = E.palette;
+  $('#estojo').style.setProperty('--pano', PANOS[E.palette]);
+  gastarLapis(); setColorMarks();
+  if (entra) { const l = $('#lapis'); l.classList.remove('entra'); void l.offsetWidth; l.classList.add('entra'); }
+}
+function setColorMarks() { const t = E.tool; setColor(E.color); if (E.tool !== t) setTool(t); }
 function renderRecent() {
-  const pal = PALETTES[E.palette];
-  $('#recent').innerHTML = E.recent.filter(c => !pal.includes(c)).map(c => `<button class="swatch ${c === E.color ? 'on' : ''}" data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join('');
+  $('#recent').innerHTML = E.recent.filter(c => c !== E.color).slice(0, 3).map(c => `<button data-c="${c}" aria-label="Cor recente: ${nomeCor(c)}">${O.svgLapisDeitado(c, 170, 'e', nomeCor(c), 76)}</button>`).join('');
 }
-$('#paletteSelect').innerHTML = Object.keys(PALETTES).map(p => `<option>${p}</option>`).join('');
-$('#paletteSelect').value = E.palette;
-$('#paletteSelect').addEventListener('change', (e) => { E.palette = e.target.value; LS.set('palette', E.palette); renderSwatches(); renderRecent(); });
-document.querySelector('.colors-row').addEventListener('click', (e) => { const s = e.target.closest('[data-c]'); if (s) setColor(s.dataset.c); });
+function renderAmostra() {
+  const i = $('#fitBtn .amostra i'); if (!i) return;
+  const d = Math.max(2, E.size * E.view.s) + 'px';
+  i.style.width = i.style.height = d; i.style.opacity = E.opacity / 100;
+}
+function renderRegua(k) {
+  const el = $('#' + k), r = REG[k], v = E[k], c = el.querySelector('.cursor'), p = (v - r.min) / (r.max - r.min);
+  el.setAttribute('aria-valuemin', r.min); el.setAttribute('aria-valuemax', r.max); el.setAttribute('aria-valuenow', v);
+  const g = el.querySelector('.grad'), deitada = document.body.dataset.forma !== 'deitado';
+  g.innerHTML = O.graduacao(deitada);
+  c.style.left = deitada ? g.offsetLeft + p * g.offsetWidth + 'px' : '';
+  c.style.top = deitada ? '' : g.offsetTop + (1 - p) * g.offsetHeight + 'px';
+  c.textContent = r.txt(v);
+  renderAmostra();
+}
+for (const k of Object.keys(REG)) {
+  const el = $('#' + k), r = REG[k];
+  const por = (v) => { E[k] = Math.round(clamp(v, r.min, r.max)); LS.set(k, E[k]); renderRegua(k); };
+  const mover = (e) => {
+    const g = el.querySelector('.grad').getBoundingClientRect();
+    const p = document.body.dataset.forma !== 'deitado' ? (e.clientX - g.left) / g.width : 1 - (e.clientY - g.top) / g.height;
+    por(r.min + clamp(p, 0, 1) * (r.max - r.min));
+  };
+  el.addEventListener('pointerdown', (e) => { el.setPointerCapture(e.pointerId); mover(e); });
+  el.addEventListener('pointermove', (e) => { if (el.hasPointerCapture(e.pointerId)) mover(e); });
+  el.addEventListener('keydown', (e) => { const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10 }[e.key]; if (d) { e.preventDefault(); por(E[k] + d); } });
+}
+function escolherEstojo() {
+  const card = openSheet(`<h2>Estojos</h2><p>Doze lápis em cada um. Os recentes ficam sempre à mão.</p><div class="list">${Object.keys(PALETTES).map(p =>
+    `<button class="btn pal" data-p="${p}" aria-pressed="${p === E.palette}">${p}<i>${PALETTES[p].map(c => `<u style="background:${c}"></u>`).join('')}</i></button>`).join('')}</div>`);
+  card.addEventListener('click', (e) => {
+    const p = e.target.closest('[data-p]')?.dataset.p; if (!p) return;
+    closeSheet(); E.palette = p; LS.set('palette', p); renderSwatches(true); renderRecent();
+  });
+}
+$('.tool[data-tool="fill"]').innerHTML = O.svgBalde;
+$('.tool[data-tool="eraser"]').innerHTML = O.svgBorracha;
+$('.tool[data-tool="picker"]').innerHTML = O.svgGotas;
+$('#fitBtn').innerHTML = `<span class="amostra"><i></i></span>${O.svgLupa}`;
+$('#clipToggle').innerHTML = O.svgMolde;
+$('#doneBtn').innerHTML = O.svgSinete;
+$('#livre').insertAdjacentHTML('beforeend', O.svgLapis('#ddd5c4', 240, { nome: 'Livre', livre: true }));
+$('#paletteBtn').addEventListener('click', escolherEstojo);
+$('#swatches').addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (b) setColor(b.dataset.c); });
+$('#recent').addEventListener('click', (e) => {
+  const c = e.target.closest('[data-c]')?.dataset.c; if (!c) return;
+  const tem = (p) => PALETTES[p].some(x => x.toUpperCase() === c), p = Object.keys(PALETTES).find(tem);
+  E.color = c;
+  if (p && !tem(E.palette)) { E.palette = p; LS.set('palette', p); renderSwatches(true); }   // o lápis recente traz o seu estojo
+  setColor(c); renderRecent();
+});
 $('#colorInput').addEventListener('input', (e) => setColor(e.target.value));
 $('#tools').addEventListener('click', (e) => { const b = e.target.closest('[data-tool]'); if (b) setTool(b.dataset.tool); });
-$('#size').value = E.size; $('#sizeOut').textContent = E.size;
-$('#size').addEventListener('input', (e) => { E.size = +e.target.value; $('#sizeOut').textContent = E.size; LS.set('size', E.size); });
-$('#opacity').value = E.opacity; $('#opOut').textContent = E.opacity + '%';
-$('#opacity').addEventListener('input', (e) => { E.opacity = +e.target.value; $('#opOut').textContent = E.opacity + '%'; LS.set('opacity', E.opacity); });
-function renderClip() { $('#clipToggle').setAttribute('aria-pressed', String(E.clip)); }
+function renderClip() { $('#clipToggle').setAttribute('aria-pressed', String(E.clip)); $('#clipToggle .sim').textContent = E.clip ? 'sim' : 'não'; }
 $('#clipToggle').addEventListener('click', () => { E.clip = !E.clip; LS.set('clip', E.clip); renderClip(); });
+function renderGrao() { document.body.classList.toggle('sem-grao', !E.grao); }
+renderGrao();
 $('#undoBtn').addEventListener('click', undo);
 $('#redoBtn').addEventListener('click', redo);
-$('#fitBtn').addEventListener('click', fitView);
+$('#fitBtn').addEventListener('click', alternarZoom);
 $('#backBtn').addEventListener('click', async () => {
   await save();
   E.page = null;
   await showGallery();
 });
 window.addEventListener('keydown', (e) => {
-  if (!E.page) return;
+  if (!$('#editor').classList.contains('active') || !E.page) return;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
   const map = { b: 'fill', p: 'brush', e: 'eraser', i: 'picker' };
   if (!e.metaKey && !e.ctrlKey && map[e.key]) setTool(map[e.key]);
 });
-window.addEventListener('resize', () => { if (E.page) fitView(); });
+window.addEventListener('resize', () => {
+  ajustarMesa();
+  for (const k of Object.keys(REG)) renderRegua(k);
+  if ($('#gallery').classList.contains('active')) renderLivro();
+  if (E.page) fitView();
+});
 
 $('#eMenuBtn').addEventListener('click', () => {
-  const card = openSheet(`<h2>${E.page.name}</h2>
+  const card = openSheet(`<h2>${esc(E.page.name)}</h2>
     <p>Com o Apple Pencil, o lápis pinta e os dedos movem e ampliam a folha. Toque com dois dedos para desfazer.</p>
     <div class="list">
+      <button class="btn" data-a="grao">${E.grao ? 'Tirar o grão do lápis (cor lisa)' : 'Pôr o grão do lápis'}</button>
       <button class="btn danger" data-a="reset">Recomeçar esta página</button>
       <button class="btn" data-a="close">Fechar</button>
     </div>`);
   card.addEventListener('click', async (e) => {
     const a = e.target.closest('[data-a]')?.dataset.a;
     if (a === 'close') closeSheet();
+    if (a === 'grao') { E.grao = !E.grao; LS.set('grao', E.grao); renderGrao(); closeSheet(); }
     if (a === 'reset') {
       closeSheet();
       if (!await confirmDialog('Recomeçar?', 'Toda a cor desta página será apagada.', 'Recomeçar')) return;
       const before = colorCtx.getImageData(0, 0, E.W, E.H);
       colorCtx.clearRect(0, 0, E.W, E.H);
       pushUndo(0, 0, before, colorCtx.getImageData(0, 0, E.W, E.H));
+      E.usos = {}; gastarLapis();
       markDirty();
     }
   });
@@ -900,7 +1157,7 @@ async function exportBackup() {
   const data = {
     app: 'colorir', version: 1, date: new Date().toISOString(),
     imports: await Promise.all(imports.map(async i => ({ id: i.id, name: i.name, w: i.w, h: i.h, created: i.created, line: await enc(i.line), thumb: await enc(i.thumb) }))),
-    works: await Promise.all(works.map(async w => ({ id: w.id, updated: w.updated, color: await enc(w.color), thumb: await enc(w.thumb) }))),
+    works: await Promise.all(works.map(async w => ({ id: w.id, updated: w.updated, usos: w.usos, done: w.done, color: await enc(w.color), thumb: await enc(w.thumb) }))),
   };
   hideToast();
   const file = new File([JSON.stringify(data)], `colorir-copia-${new Date().toISOString().slice(0, 10)}.json`, { type: 'application/json' });
@@ -914,7 +1171,7 @@ async function restoreBackup(file) {
     for (const i of data.imports || []) await DB.put('imports', { ...i, line: await dec(i.line), thumb: await dec(i.thumb) });
     for (const w of data.works || []) await DB.put('works', { ...w, color: await dec(w.color), thumb: await dec(w.thumb) });
     toast(`Restaurado: ${(data.works || []).length} pintura(s)`);
-    await refreshData(); renderChips(); renderGrid();
+    await refreshData(); renderGaleria();
   } catch (err) { console.error(err); toast('Não foi possível restaurar este ficheiro'); }
 }
 $('#restoreInput').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) restoreBackup(f); });
@@ -936,8 +1193,10 @@ $('#menuBtn').addEventListener('click', () => {
     if (a === 'help') {
       openSheet(`<h2>Ajuda</h2>
         <p><b>Balde</b>: toque numa área para a preencher.<br>
-        <b>Pincel</b>: pinta com pressão do Apple Pencil. Com “Dentro das linhas” ligado, a tinta fica na área onde começou o traço.<br>
-        <b>Borracha</b> e <b>Cor</b> (conta-gotas, apanha uma cor da pintura).<br><br>
+        <b>Lápis</b>: pinta com pressão do Apple Pencil. Com “Dentro das linhas” ligado, a cor fica na área onde começou o traço.<br>
+        <b>Borracha</b> apaga; <b>Conta-gotas</b> apanha uma cor da pintura.<br>
+        <b>Lupa</b>: amplia a folha ou volta a ajustá-la. A régua muda o tamanho e a opacidade.<br>
+        <b>Terminar</b>: destaca a folha, com data, para guardar ou partilhar. Pode sempre voltar a pintá-la.<br><br>
         <b>Gestos</b>: dois dedos para ampliar e mover; toque com dois dedos para desfazer. Quando usa o Pencil, um dedo também move a folha.<br><br>
         <b>Mais páginas</b>: descarregue páginas para colorir gratuitas (imagem ou PDF) e use “Importar”. Funciona melhor com desenhos de linhas pretas e áreas fechadas.</p>
         <div class="row-end"><button class="btn primary" data-a="close">OK</button></div>`)
@@ -968,10 +1227,11 @@ async function hasAccess() {
 // ============================================================
 (async function init() {
   if (!await hasAccess()) {
-    document.body.innerHTML = '<p style="font:17px -apple-system,system-ui;text-align:center;padding:30vh 24px;color:#8a8178">Este link não é válido.<br>Peça o link completo a quem o partilhou.</p>';
+    document.body.innerHTML = '<p style="font:17px -apple-system,system-ui;text-align:center;padding:30vh 24px;color:#e9dfc9">Este link não é válido.<br>Peça o link completo a quem o partilhou.</p>';
     return;
   }
-  setTool(E.tool); setColor(E.color); renderSwatches(); renderRecent(); renderClip();
+  setTool(E.tool); renderSwatches(); renderRecent(); renderClip();
+  for (const k of Object.keys(REG)) renderRegua(k);
   const ok = await DB.init();
   $('#storageWarn').hidden = ok;
   try { await navigator.storage?.persist?.(); } catch { }
