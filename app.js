@@ -128,6 +128,7 @@ const LIVROS = {
   'Natal': ['#5c2b33', 'natal'], 'Floresta': ['#34463a', 'floresta'], 'Selva e savana': ['#5f4d2c', 'selva'], 'Oceano': ['#26394c', 'oceano'],
   'Aves e insetos': ['#4f3a4d', 'aves'], 'Paisagens': ['#5a4032', 'paisagens'], 'Dia dos Mortos': ['#2b2a2e', 'mortos'], 'Jardins e fantasia': ['#70484f', 'jardins'],
   'Mandalas': ['#2c4a4d', 'mandalas'], 'Vitrais': ['#473f58', 'vitrais'], 'Quilts': ['#6a5638', 'quilts'], 'Espirógrafos': ['#33373f', 'espirografos'], 'Mosaicos': ['#46574c', 'mosaicos'],
+  'Raposas': ['#6b3f2a', 'raposas'], 'Cães': ['#3b4a55', 'caes'], 'Gatos': ['#54303f', 'gatos'], 'Outros animais': ['#4b5136', 'animais'], 'Monumentos': ['#6a5c46', 'monumentos'],
   'Importadas': ['#57534c', null],
 };
 const FITAS = ['#8d7440', '#7d5540', '#6e3540', '#372f45'];
@@ -189,6 +190,7 @@ function escolherLivroInicial() {
 
 function renderEstante() {
   const el = $('#estante'), x = el.scrollLeft;
+  el.style.setProperty('--n', livros().length);
   el.innerHTML = livros().map(c => {
     const [pano, capa] = LIVROS[c] || ['#4a4640', null];
     const ps = allPages().filter(p => p.cat === c), curso = ps.some(emCurso);
@@ -197,6 +199,9 @@ function renderEstante() {
       ${capa ? `<img class="capa" src="imagens/capa-${capa}.webp" alt="">` : ''}<span class="lombada">${c}</span>${curso ? '<i class="marca"></i>' : ''}</button>`;
   }).join('');
   el.scrollLeft = x;
+  // No telemóvel a estante desliza: o livro aberto fica sempre à vista.
+  const a = el.querySelector('.aberto');
+  if (a && (a.offsetLeft < el.scrollLeft || a.offsetLeft + a.offsetWidth / 2 > el.scrollLeft + el.clientWidth)) el.scrollLeft = a.offsetLeft - el.clientWidth / 3;
 }
 function renderNiveis() {
   $('#niveis').innerHTML = LEVELS.map((n, i) => `<button class="fitan" data-nivel="${i + 1}" style="--f:${FITAS[i]}" aria-pressed="${G.nivel === i + 1}">${n}</button>`).join('')

@@ -33,10 +33,11 @@ svg text.titulo { font-family: var(--titulo); font-weight: 600; }
 .screen.active { display: block; }
 .mesa { background: url(imagens/mesa.png) 0 0/200px, radial-gradient(120% 130% at 16% -6%, #47605c 0, #2b4442 38%, #1b2f2e 72%, #132221 100%); }
 
-/* ===== Estante ===== */
-#estante { position: absolute; left: 0; right: 0; top: 0; height: calc(25rem + var(--safe-t)); padding: var(--safe-t) 2rem 0 1rem; display: flex; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+/* ===== Estante =====
+   --passo é a parte visível de cada livro: encolhe para caberem todos na largura do ecrã. */
+#estante { --passo: clamp(4.1rem, calc((100vw - 3rem) / var(--n, 18)), 8.8rem); position: absolute; left: 0; right: 0; top: 0; height: calc(25rem + var(--safe-t)); padding: var(--safe-t) 2rem 0 1rem; display: flex; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 #estante::-webkit-scrollbar { display: none; }
-.livro { position: relative; flex: none; width: 17.8rem; height: 22rem; margin-right: -9rem; margin-top: -2.2rem; border-radius: .2rem .4rem .4rem .2rem; background: var(--pano); transition: translate .3s cubic-bezier(.2, .8, .3, 1);
+.livro { position: relative; flex: none; width: 17.8rem; height: 22rem; margin-right: calc(var(--passo) - 17.8rem); margin-top: -2.2rem; border-radius: .2rem .4rem .4rem .2rem; background: var(--pano); transition: translate .3s cubic-bezier(.2, .8, .3, 1);
   box-shadow: .1rem .2rem 0 #d8cfba, .2rem .3rem 0 #a79d86, .3rem .5rem 0 var(--pano), .9rem 1.2rem 1.6rem rgba(3, 12, 11, .55); }
 .livro:last-child { margin-right: 2rem; }
 .livro::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(90deg, rgba(0,0,0,.42), rgba(255,255,255,.14) .8rem, rgba(255,255,255,0) 2rem, rgba(0,0,0,.4) 3.3rem, rgba(255,255,255,.1) 4rem, rgba(255,255,255,0) 6rem), repeating-linear-gradient(0deg, rgba(255,255,255,.035) 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, rgba(0,0,0,.07) 0 1px, transparent 1px 3px); }
@@ -217,7 +218,6 @@ svg text.titulo { font-family: var(--titulo); font-weight: 600; }
 .toast { position: fixed; left: 50%; top: calc(20px + var(--safe-t)); transform: translateX(-50%); background: #17120d; color: #f6eedb; padding: 11px 18px; z-index: 20; font-size: 15px; box-shadow: 0 6px 20px rgba(0,0,0,.4); max-width: 90vw; }
 
 /* ===== Ao alto (820 × 1180 unidades) ===== */
-[data-forma="alto"] .livro { margin-right: -11.9rem; }
 [data-forma="alto"] #livro { width: 80rem; height: 53.5rem; margin-left: -40rem; top: calc(31rem + var(--safe-t)); }
 [data-forma="alto"] .pag { width: 38.4rem; height: 50.7rem; }
 [data-forma="alto"] .pag.dir, [data-forma="alto"] .vira { left: 40.2rem; }
