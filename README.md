@@ -2,7 +2,7 @@
 
 Livro de colorir para adultos (PWA), pensado para iPad com Apple Pencil.
 
-- 32 páginas ilustradas em SVG (Natal, animais, paisagens, Dia dos Mortos, jardins) em quatro níveis de dificuldade.
+- 56 páginas ilustradas em SVG (Natal, animais, paisagens, monumentos, Dia dos Mortos, jardins) em quatro níveis de dificuldade.
 - Catálogo gerado por código (mandalas, vitrais, quilts, espirógrafos, mosaicos) e importação de imagens/PDF.
 - Interface "Estojo": os livros temáticos estão na estante, o livro aberto mostra as páginas e o editor é uma mesa com lápis, régua e lupa. Adapta-se a iPad deitado, iPad ao alto e telemóvel ao alto.
 - Os lápis gastam-se com o uso em cada página e a pintura tem grão de lápis (desliga-se no menu do editor).
