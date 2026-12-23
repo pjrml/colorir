@@ -125,10 +125,8 @@ const DB = (() => {
 // ============================================================
 // Pano da capa e gravação de cada livro. A ordem é a do catálogo.
 const LIVROS = {
-  'Natal': ['#5c2b33', 'natal'], 'Floresta': ['#34463a', 'floresta'], 'Selva e savana': ['#5f4d2c', 'selva'], 'Oceano': ['#26394c', 'oceano'],
-  'Aves e insetos': ['#4f3a4d', 'aves'], 'Paisagens': ['#5a4032', 'paisagens'], 'Dia dos Mortos': ['#2b2a2e', 'mortos'], 'Jardins e fantasia': ['#70484f', 'jardins'],
+  'Natal': ['#5c2b33', 'natal'], 'Animais': ['#34463a', 'animais'], 'Monumentos': ['#6a5c46', 'monumentos'], 'Paisagens': ['#5a4032', 'paisagens'], 'Dia dos Mortos': ['#2b2a2e', 'mortos'], 'Jardins e fantasia': ['#70484f', 'jardins'],
   'Mandalas': ['#2c4a4d', 'mandalas'], 'Vitrais': ['#473f58', 'vitrais'], 'Quilts': ['#6a5638', 'quilts'], 'Espirógrafos': ['#33373f', 'espirografos'], 'Mosaicos': ['#46574c', 'mosaicos'],
-  'Raposas': ['#6b3f2a', 'raposas'], 'Cães': ['#3b4a55', 'caes'], 'Gatos': ['#54303f', 'gatos'], 'Outros animais': ['#4b5136', 'animais'], 'Monumentos': ['#6a5c46', 'monumentos'],
   'Importadas': ['#57534c', null],
 };
 const FITAS = ['#8d7440', '#7d5540', '#6e3540', '#372f45'];
@@ -221,6 +219,8 @@ function htmlPagina(p, lado) {
   </article>`;
 }
 const CANTO = '<svg viewBox="0 0 76 76" aria-hidden="true"><path d="M72 6V72H6Z" fill="#3b2a0c" fill-opacity=".13"/><path d="M72 6Q28 6 13 13Q6 28 6 72Q24 40 72 6Z" fill="#efe8d8"/><path d="M72 6Q28 6 13 13Q6 28 6 72Q14 30 72 6Z" fill="#fffefb"/><path class="linha" d="M46 55H61M55 49l6 6-6 6"/></svg>';
+const seta = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="linha" d="${d}"/></svg>`;
+const SETAS = { inicio: seta('M5 5v14M20 12H9M14 7l-5 5 5 5'), ant: seta('M19 12H5M11 6l-6 6 6 6'), seg: seta('M5 12h14M13 6l6 6-6 6'), fim: seta('M19 5v14M4 12h11M10 7l5 5-5 5') };
 const passo = () => (document.body.dataset.forma === 'bolso' ? 1 : 2);
 function renderLivro() {
   let ps = paginasDe(G.livro, G.nivel);
@@ -230,10 +230,16 @@ function renderLivro() {
   el.style.setProperty('--pano', (LIVROS[G.livro] || ['#4a4640'])[0]);
   el.setAttribute('aria-label', 'Livro ' + G.livro);
   const mais = G.pos + passo() < ps.length;
+  const folio = `${Math.floor(G.pos / passo()) + 1} de ${Math.ceil(ps.length / passo())}`;
+  el.classList.toggle('meio', G.pos > 0);
   el.innerHTML = htmlPagina(ps[G.pos], 'esq') + htmlPagina(ps[G.pos + 1], 'dir')
-    + (ps.length > passo() ? `<span class="folio">${Math.floor(G.pos / passo()) + 1} de ${Math.ceil(ps.length / passo())}</span>` : '')
+    + (ps.length > passo() ? `<span class="folio">${folio}</span>` : '')
     + (G.pos > 0 ? `<button class="virar ant" data-virar="-1" aria-label="Página anterior">${CANTO}</button>` : '')
-    + (ps.length > passo() ? `<button class="virar seg" data-virar="1" aria-label="${mais ? 'Virar a página' : 'Voltar ao início do livro'}">${CANTO}</button>` : '');
+    + (mais ? `<button class="virar seg" data-virar="1" aria-label="Página seguinte">${CANTO}</button>` : '');
+  const salto = (v, nome, seta, ativo) => `<button class="fitan" data-virar="${v}" aria-label="${nome}" ${ativo ? '' : 'disabled'}>${seta}</button>`;
+  $('#saltos').innerHTML = ps.length <= passo() ? '' : salto('inicio', 'Primeira página', SETAS.inicio + '<span>Primeira</span>', G.pos > 0)
+    + salto(-1, 'Página anterior', SETAS.ant, G.pos > 0) + `<span class="conta">${folio}</span>` + salto(1, 'Página seguinte', SETAS.seg, mais)
+    + salto('fim', 'Última página', '<span>Última</span>' + SETAS.fim, mais);
   renderIndice(ps);
 }
 function renderIndice(ps) {
@@ -286,8 +292,10 @@ $('#gallery').addEventListener('click', (e) => {
   if (d('abrir')) return openPage(findPage(d('abrir')));
   if (d('fechar') != null) { G.indice = false; renderLivro(); return; }
   if (d('virar')) {
-    const v = +d('virar'), n = paginasDe(G.livro, G.nivel).length;
-    G.pos += v * passo(); if (G.pos >= n) G.pos = 0;
+    const para = d('virar'), antes = G.pos, ultima = Math.floor((paginasDe(G.livro, G.nivel).length - 1) / passo()) * passo();
+    G.pos = para === 'inicio' ? 0 : para === 'fim' ? ultima : Math.min(ultima, Math.max(0, antes + para * passo()));
+    const v = G.pos - antes;
+    if (!v) return;
     renderLivro();
     const f = document.createElement('i'); f.className = 'vira' + (v < 0 ? ' ant' : '');
     f.addEventListener('animationend', () => f.remove());
