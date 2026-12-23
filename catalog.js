@@ -1,5 +1,6 @@
 // Catálogo gerado por código: cada página é um SVG de contornos, determinístico a partir de uma semente.
-// Não há imagens de terceiros, por isso não há questões de licença.
+// As páginas ilustradas são SVG próprios em paginas/. Não há imagens de terceiros, por isso não há questões de licença.
+import { ILUSTRADAS } from './paginas/indice.js';
 
 function rng(seed) {
   let a = seed >>> 0;
@@ -271,18 +272,20 @@ function mosaico(seed) {
 }
 
 const GENERATORS = [
-  { cat: 'Mandalas', one: 'Mandala', key: 'mandala', fn: mandala, count: 20 },
-  { cat: 'Vitrais', one: 'Vitral', key: 'vitral', fn: vitral, count: 10 },
-  { cat: 'Quilts', one: 'Quilt', key: 'quilt', fn: quilt, count: 10 },
-  { cat: 'Espirógrafos', one: 'Espirógrafo', key: 'spiro', fn: spiro, count: 10 },
-  { cat: 'Mosaicos', one: 'Mosaico', key: 'mosaico', fn: mosaico, count: 10 },
+  { cat: 'Mandalas', one: 'Mandala', key: 'mandala', fn: mandala, level: 3, count: 20 },
+  { cat: 'Vitrais', one: 'Vitral', key: 'vitral', fn: vitral, level: 2, count: 10 },
+  { cat: 'Quilts', one: 'Quilt', key: 'quilt', fn: quilt, level: 2, count: 10 },
+  { cat: 'Espirógrafos', one: 'Espirógrafo', key: 'spiro', fn: spiro, level: 4, count: 10 },
+  { cat: 'Mosaicos', one: 'Mosaico', key: 'mosaico', fn: mosaico, level: 2, count: 10 },
 ];
 
-export const CATALOG = [];
+export const LEVELS = ['Fácil', 'Médio', 'Avançado', 'Mestre'];  // level 1 a 4
+
+export const CATALOG = [...ILUSTRADAS];
 for (const g of GENERATORS) {
   for (let i = 1; i <= g.count; i++) {
     let cache = null;
-    CATALOG.push({ id: `${g.key}-${i}`, cat: g.cat, name: `${g.one} ${i}`, svg: () => (cache ??= g.fn(i)) });
+    CATALOG.push({ id: `${g.key}-${i}`, cat: g.cat, name: `${g.one} ${i}`, level: g.level, svg: () => (cache ??= g.fn(i)) });
   }
 }
-export const CATEGORIES = GENERATORS.map(g => g.cat);
+export const CATEGORIES = [...new Set(CATALOG.map(p => p.cat))];

@@ -1,6 +1,6 @@
 // Guarda a app em cache para funcionar sem internet.
-const VERSION = 'colorir-v2';
-const CORE = ['./', 'index.html', 'style.css', 'app.js', 'catalog.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+const VERSION = 'colorir-v3';
+const CORE = ['./', 'index.html', 'style.css', 'app.js', 'catalog.js', 'paginas/indice.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 const LAZY = ['vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs'];
 
 self.addEventListener('install', (e) => {
@@ -15,6 +15,14 @@ self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
     for (const k of await caches.keys()) if (k !== VERSION) await caches.delete(k);
     await self.clients.claim();
+  })());
+});
+// A app envia a lista de páginas a guardar; só se descarregam as que ainda faltam.
+self.addEventListener('message', (e) => {
+  if (!Array.isArray(e.data?.guardar)) return;
+  e.waitUntil((async () => {
+    const c = await caches.open(VERSION);
+    for (const f of e.data.guardar) if (!await c.match(f)) await c.add(f).catch(() => {});
   })());
 });
 // Rede primeiro (para receber atualizações), cache se estiver offline.
