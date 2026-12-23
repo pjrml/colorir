@@ -1,4 +1,4 @@
-import { CATALOG, CATEGORIES } from './catalog.js';
+import { CATALOG, CATEGORIES, LEVELS } from './catalog.js';
 
 // ============================================================
 // Utilitários
@@ -148,13 +148,13 @@ function renderGrid() {
     card.className = 'card'; card.dataset.id = p.id;
     let src;
     if (w?.thumb) { src = URL.createObjectURL(fromStored(w.thumb)); G.urls.push(src); }
-    else if (p.kind === 'catalog') src = svgURL(p.svg());
+    else if (p.kind === 'catalog') src = p.file || svgURL(p.svg());
     else { const imp = G.imports.find(i => i.id === p.id); if (imp?.thumb) { src = URL.createObjectURL(fromStored(imp.thumb)); G.urls.push(src); } }
     const canDelete = G.chip === 'Em curso' || p.kind === 'import';
     card.innerHTML = `<img class="thumb" loading="lazy" alt="" src="${src || ''}">
       ${w && G.chip !== 'Em curso' ? '<span class="badge">Em curso</span>' : ''}
       ${canDelete ? `<button class="del" data-del="${p.id}" aria-label="Apagar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` : ''}
-      <div class="meta"><span class="name">${p.name}</span>${G.chip === 'Em curso' ? `<small>${p.cat}</small>` : ''}</div>`;
+      <div class="meta"><span class="name">${p.name}</span>${G.chip === 'Em curso' ? `<small>${p.cat}</small>` : p.level ? `<small>${LEVELS[p.level - 1]}</small>` : ''}</div>`;
     frag.appendChild(card);
   }
   grid.appendChild(frag);
@@ -221,8 +221,7 @@ function toLineArt(ctx, w, h, levels) {
 }
 
 async function catalogLineCanvas(page) {
-  const blob = new Blob([page.svg()], { type: 'image/svg+xml' });
-  const img = await blobToImage(blob);
+  const img = page.file ? await loadImage(page.file) : await blobToImage(new Blob([page.svg()], { type: 'image/svg+xml' }));
   const c = mkCanvas(MAX_SIDE, MAX_SIDE), ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, MAX_SIDE, MAX_SIDE);
   ctx.drawImage(img, 0, 0, MAX_SIDE, MAX_SIDE);
@@ -983,7 +982,12 @@ async function hasAccess() {
   $('#installHint').hidden = !(isIOS && !standalone && !framed && !LS.get('hintClosed', false));
   $('#installHintClose').addEventListener('click', () => { LS.set('hintClosed', true); $('#installHint').hidden = true; });
   await showGallery();
-  try { if ('serviceWorker' in navigator && !framed) navigator.serviceWorker.register('sw.js').catch(() => { }); } catch { }
+  try { if ('serviceWorker' in navigator && !framed) {
+    await navigator.serviceWorker.register('sw.js');
+    // Descarrega as páginas ilustradas em segundo plano, para também abrirem sem internet.
+    const reg = await navigator.serviceWorker.ready;
+    reg.active.postMessage({ guardar: CATALOG.filter(p => p.file).map(p => p.file) });
+  } } catch { }
 })();
 
 // Para testes automáticos
