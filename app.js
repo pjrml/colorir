@@ -1216,7 +1216,10 @@ $('#menuBtn').addEventListener('click', () => {
 // ============================================================
 // Chave de acesso no link (?k=...). Guarda-se o resumo SHA-256, não a chave.
 // ============================================================
-const KEY_HASH = '64360e2ffd287662a045419580853c815733ff3a613f0e460524bc01dd2ac4a3';
+const KEY_HASH = '5d4c369eed7d4d267e6dde9642f6c8732fa2f0aafe333a84cf2221ab1fd09a85';
+// Chaves anteriores: já não abrem a app num dispositivo novo, mas continuam a servir onde ficaram
+// memorizadas. A app instalada no iPad abre sempre com o link antigo e guarda lá as pinturas.
+const OLD_KEY_HASHES = ['64360e2ffd287662a045419580853c815733ff3a613f0e460524bc01dd2ac4a3'];
 async function sha256(t) {
   const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t));
   return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
@@ -1226,7 +1229,7 @@ async function hasAccess() {
     const k = new URL(location.href).searchParams.get('k');
     if (k && await sha256(k) === KEY_HASH) { LS.set('key', k); return true; }
     const saved = LS.get('key', null);
-    return !!saved && await sha256(saved) === KEY_HASH;
+    return !!saved && [KEY_HASH, ...OLD_KEY_HASHES].includes(await sha256(saved));
   } catch { return false; }
 }
 
